@@ -49,6 +49,26 @@ class GroupedCliTests(unittest.TestCase):
         for secret in (PASSWORD, SECRET, "synthetic-at", "synthetic-rt", "synthetic-id", "@example.com"):
             self.assertNotIn(secret, text)
 
+    def test_grouped_cli_ignores_trailing_fields_before_login_and_reporting(self):
+        ignored = "synthetic-private-extra-annotation"
+        groups = parse_grouped_accounts(line(1) + f"----{ignored}----unused@example.com\n" + line(2) + "----")
+        calls = []
+
+        async def synthetic(email, password, **kwargs):
+            calls.append((email, password, kwargs["totp_secret"]))
+            return bundle(email)
+
+        result = self.run_grouped(groups, synthetic, concurrency=1)
+        self.assertEqual(calls, [
+            ("synthetic-1@example.com", PASSWORD, SECRET),
+            ("synthetic-2@example.com", PASSWORD, SECRET),
+        ])
+        self.assertEqual(result["counts"]["success"], 2)
+        self.assertTrue(all(not group for group in groups))
+        self.assertNotIn(ignored, "\n".join(self.messages))
+        for path in self.output.rglob("*.json"):
+            self.assertNotIn(ignored, path.read_text())
+
     def test_1001_accounts_run_as_ordered_groups_and_keep_original_lines(self):
         text = "\ufeff\n" + "\n".join(line(number) for number in range(1, 1002))
         groups = parse_grouped_accounts(text, concurrency=10)

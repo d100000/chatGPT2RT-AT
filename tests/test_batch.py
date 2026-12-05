@@ -135,26 +135,53 @@ class BatchWebTests(unittest.TestCase):
         self.assertEqual(done["counts"]["success"], 2)
         self.assert_redacted(done)
 
-    def test_validation_is_all_or_nothing_and_error_contains_only_line_and_reason(self):
-        invalid_rows = [
-            f"bad-address----{PASSWORD}----{SECRET}",
-            f"bad@example.com--------{SECRET}",
-            f"bad@example.com----{PASSWORD}----invalid-***",
-            f"bad@example.com----{PASSWORD}",
-            f"bad@example.com----{PASSWORD}----{SECRET}----extra",
-            record("GOOD@example.com"),
+    def test_only_first_three_fields_reach_the_extractor(self):
+        ignored = "synthetic-private-annotation-do-not-expose"
+        rows = [
+            record("  extra@example.com  ", "  keep spaces  ", SECRET.lower())
+            + f"----{ignored}----another@example.com----invalid-secret",
+            record(
+                "uri@example.com",
+                secret=f"otpauth://totp/Synthetic:uri%40example.com?secret={SECRET}&issuer=Synthetic",
+            ) + f"----{ignored}",
+            record("empty-tail@example.com") + "--------",
+            record("many-fields@example.com") + "----" + "----".join([ignored] * 100),
         ]
-        for invalid in invalid_rows:
-            with self.subTest(invalid_kind=invalid.split("----")[0]):
-                response = self.client.post(
-                    "/api/batches", json={"accounts_text": record("good@example.com") + "\n" + invalid},
-                    headers=self.headers,
-                )
-                self.assertEqual(response.status_code, 400)
-                payload = response.get_json()
-                self.assertTrue(payload.get("errors"))
-                self.assertTrue(any(error["line"] == 2 for error in payload["errors"]))
-                self.assert_redacted(payload)
+        batch = self.start("\n".join(rows))
+        done = self.wait_batch(batch["id"], {"completed"})
+        self.assertEqual(done["counts"]["success"], len(rows))
+        self.assertEqual([call[0] for call in self.calls], [
+            "extra@example.com", "uri@example.com", "empty-tail@example.com", "many-fields@example.com",
+        ])
+        self.assertEqual([call[1] for call in self.calls], ["  keep spaces  ", PASSWORD, PASSWORD, PASSWORD])
+        for _, _, kwargs in self.calls:
+            self.assertEqual(kwargs["totp_secret"], SECRET)
+            self.assertNotIn(ignored, repr(kwargs))
+        self.assertNotIn(ignored, json.dumps(done, ensure_ascii=False))
+        self.assert_redacted(done)
+        self.assertEqual(list(self.output_dir.iterdir()), [])
+
+    def test_validation_is_all_or_nothing_and_error_contains_only_line_and_reason(self):
+        ignored = "synthetic-private-extra-field-do-not-expose"
+        invalid_rows = [
+            f"bad-address----{PASSWORD}----{SECRET}----{ignored}",
+            f"bad@example.com--------{SECRET}----{ignored}",
+            f"----{PASSWORD}----{SECRET}----{ignored}",
+            f"bad@example.com----{PASSWORD}----invalid-***----{ignored}",
+            f"bad@example.com----{PASSWORD}",
+            f"bad@example.com----{PASSWORD}--------{SECRET}----{ignored}",
+            f"bad@example.com----{PASSWORD}---- ----{SECRET}----{ignored}",
+            record("GOOD@example.com") + f"----{ignored}",
+        ]
+        response = self.client.post(
+            "/api/batches", json={"accounts_text": "\n".join([record("good@example.com"), *invalid_rows])},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        payload = response.get_json()
+        self.assertEqual({error["line"] for error in payload["errors"]}, set(range(2, len(invalid_rows) + 2)))
+        self.assertNotIn(ignored, json.dumps(payload, ensure_ascii=False))
+        self.assert_redacted(payload)
         self.assertEqual(self.calls, [])
         self.assertEqual(list(self.output_dir.rglob("*.json")), [])
 

@@ -33,7 +33,7 @@ user1@example.com----YOUR_PASSWORD----YOUR_BASE32_SECRET
 user2@example.com----YOUR_PASSWORD----YOUR_BASE32_SECRET
 ```
 
-- 网页批量输入的三个字段均不能为空，2FA 支持 Base32 密钥或 `otpauth://totp/` URI。
+- 网页批量输入仅读取每行前三个字段（邮箱、密码、2FA 密钥），第四个及后续字段自动忽略；前三个字段均不能为空。2FA 支持 Base32 密钥或 `otpauth://totp/` URI。
 - `otpauth` URI 只接受 SHA1、6 位动态码、30 秒周期；机器时间应保持准确。
 - 支持 UTF-8 文本、文件开头的 BOM，忽略空行。字段中不能包含分隔符 `----`。
 - 邮箱和密钥两端的空白会移除，密码中的空格原样保留。
@@ -273,7 +273,7 @@ IP 详情页采用与工作台一致的蓝白配色和统一控件，参考 IPOK
 .venv/bin/python -m rt_extractor.batch_cli --input accounts.txt --output-dir ./private-results/run-001 --concurrency 10 --skip-email-verification
 ```
 
-- 输入为 UTF-8 文本，每行 `邮箱----密码----2FA密钥`。整个文件最多 20 MiB，每组最多 1,000 条且文本不超过 2 MiB；保留原文件行号。
+- 输入为 UTF-8 文本，每行 `邮箱----密码----2FA密钥`，仅读取前三个字段，忽略后续字段。整个文件最多 20 MiB，每组最多 1,000 条且文本不超过 2 MiB；保留原文件行号。
 - 在首次登录前校验全部分组及跨组重复邮箱。任意一组无效时不启动登录。
 - 并发可选 1～10，默认 2；每组完成并保存导出后继续下一组。`--timeout` 为单账号总超时，默认 180 秒；`--proxy` 指定统一登录代理。
 - `--skip-email-verification` 跳过需要邮箱验证码的账号；未开启时会等待验证码直到账号超时，此分组 CLI 不提供人工验证码输入界面。

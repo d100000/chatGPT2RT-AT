@@ -79,7 +79,7 @@ The server binds to loopback and checks Host, Origin and session-bound CSRF. Sig
 5. Once a successful result reaches this browser, view or copy RT and download the account's original JSON or CPA JSON.
 6. Export received successes as merged Sub2API JSON, CPA ZIP, original-result ZIP or one RT per line. You can also open them directly in the converter.
 
-The web form requires a Base32 2FA secret or supported `otpauth://totp/` URI. Supported settings are SHA1, six digits and a 30-second period. An account is successful only when **all three tokens** are present. One failure does not stop the remaining queue.
+Each input line uses only the first three fields: email, password and 2FA secret. Fourth and later fields are ignored; the first three fields must be nonempty. The web form requires a Base32 2FA secret or supported `otpauth://totp/` URI. Supported settings are SHA1, six digits and a 30-second period. An account is successful only when **all three tokens** are present. One failure does not stop the remaining queue.
 
 ### Skip accounts that require email verification
 

@@ -19,10 +19,51 @@ test('1001 and 2001 accounts split into ordered groups of at most 1000 without c
 
 test('all groups are checked for duplicate emails, basic field shape and the input byte limit before submission', () => {
   assert.throws(() => splitBatchInput(input(1000) + '\nSYNTHETIC-0@example.com----changed----JBSWY3DPEHPK3PXP'), /第 1001 行.*重复/);
-  for (const line of ['bad line', 'x@example.com----pass----', 'x@example.com--------secret', 'not-email----pass----secret', 'x@example.com----pass----secret----extra']) {
+  for (const line of ['bad line', 'x@example.com----pass----', 'x@example.com--------secret', 'not-email----pass----secret']) {
     assert.throws(() => splitBatchInput(line), /第 1 行/);
   }
   assert.throws(() => splitBatchInput('a'.repeat(INPUT_BYTES + 1)), /2 MiB/);
+});
+
+test('only the first three fields are retained, with password spaces and supported secret text unchanged', () => {
+  const rows = [
+    ' first@example.com ---- pass with spaces ----JBSWY3DPEHPK3PXP',
+    'second@example.com----synthetic-password----otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30',
+    'third@example.com----synthetic-password----JBSWY3DPEHPK3PXP',
+  ];
+  const source = [rows[0] + '----private-note----https://example.com/details', rows[1] + '----', rows[2] + '--------private-note----'].join('\r\n');
+  assert.deepEqual(splitBatchInput(source), [{ text: rows.join('\n'), count: 3, first: 1 }]);
+});
+
+test('trailing fields cannot fill missing required fields or bypass duplicate-email checks', () => {
+  for (const line of [
+    '----synthetic-password----JBSWY3DPEHPK3PXP----private-note',
+    'x@example.com--------JBSWY3DPEHPK3PXP----private-note',
+    'x@example.com----synthetic-password--------JBSWY3DPEHPK3PXP',
+    'x@example.com----synthetic-password----   ----JBSWY3DPEHPK3PXP',
+  ]) {
+    assert.throws(() => splitBatchInput('\n' + line), (error) => {
+      assert.match(error.message, /第 2 行/);
+      assert.doesNotMatch(error.message, /private-note|synthetic-password|JBSWY3/);
+      return true;
+    });
+  }
+  assert.throws(() => splitBatchInput(
+    input(1000) + '----first-note\nSYNTHETIC-0@example.com----changed----JBSWY3DPEHPK3PXP----different-note',
+  ), /第 1001 行.*重复/);
+});
+
+test('grouped queue submissions discard extra fields from every group before credentials are queued', () => {
+  const source = input(1001).split('\n').map((line, index) => `${line}----private-note-${index}----https://example.com/${index}`).join('\n');
+  const queue = createBatchQueue(source, settings);
+  const first = queue.take();
+  assert.equal(first.accounts_text, input(1000));
+  const result = finished('first', 1000);
+  queue.accept(result.batch);
+  assert.equal(queue.finish(result.batch, result, true), true);
+  const second = queue.take();
+  assert.equal(second.accounts_text, 'synthetic-1000@example.com----synthetic-password----JBSWY3DPEHPK3PXP');
+  assert.doesNotMatch(JSON.stringify([first, second]), /private-note|https:\/\/example.com/);
 });
 
 test('only one group can be submitted at a time, and the next starts after complete records and ACK', () => {

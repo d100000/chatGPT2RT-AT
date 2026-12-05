@@ -47,7 +47,7 @@ def validate_skip_email_verification(value: Any) -> bool:
 
 
 def parse_accounts(payload: Any) -> list[tuple[int, dict]]:
-    """Parse email----password----TOTP; never include input lines in errors."""
+    """Read the first three fields; never include input lines in errors."""
     if not isinstance(payload, dict) or set(payload) - {
         "accounts_text", "proxy", "timeout", "concurrency", "skip_email_verification",
     }:
@@ -73,11 +73,11 @@ def parse_accounts(payload: Any) -> list[tuple[int, dict]]:
         raise BatchInputError([{"line": 0, "message": f"每批最多 {MAX_ACCOUNTS} 条，请拆分后提交"}])
     errors, accounts, seen = [], [], set()
     for number, raw in lines:
-        fields = raw.split("----")
-        if len(fields) != 3:
-            errors.append({"line": number, "message": "格式应为 邮箱----密码----2FA密钥，且只有三个字段"})
+        fields = raw.split("----", 3)
+        if len(fields) < 3:
+            errors.append({"line": number, "message": "请使用 邮箱----密码----2FA密钥 格式，前三个字段缺一不可"})
             continue
-        email, password, secret = fields
+        email, password, secret = fields[:3]
         if not secret.strip():
             errors.append({"line": number, "message": "2FA 密钥不能为空"})
             continue

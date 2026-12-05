@@ -15,12 +15,12 @@ export function splitBatchInput(text) {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (!line.trim()) continue;
-    const fields = line.split('----');
+    const fields = line.split('----', 3);
     if (fields.length !== 3 || fields.some((value) => !value.trim())) throw new Error(`第 ${index + 1} 行须包含邮箱、密码和 2FA 密钥，使用四个短横线分隔。`);
     const email = fields[0].trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new Error(`第 ${index + 1} 行的邮箱格式无效。`);
     if (seen.has(email)) throw new Error(`第 ${index + 1} 行的邮箱在本次导入中重复，请移除后重试。`);
-    seen.add(email); valid.push(line);
+    seen.add(email); valid.push(fields.join('----'));
   }
   if (!valid.length) throw new Error('请粘贴账号列表或导入 .txt 文件。');
   const groups = [];
