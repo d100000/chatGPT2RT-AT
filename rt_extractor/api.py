@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 class ExtractionError(RuntimeError):
@@ -36,18 +36,42 @@ class TokenBundle:
         return asdict(self)
 
 
-def _validate_proxy(proxy: str | None) -> None:
+def _normalize_proxy(proxy: str | None) -> str | None:
+    """Convert provider shorthand to a URL before validation and network use."""
     if proxy is None:
-        return
+        return None
     try:
+        if not isinstance(proxy, str):
+            raise ValueError
+        proxy = proxy.strip()
+        if not proxy:
+            return None
+        if re.search(r"[\x00-\x1f\x7f]", proxy):
+            raise ValueError
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", proxy):
+            shorthand = re.fullmatch(
+                r"(\[[^\[\]]+\]|[^:/?#@\s]+):([0-9]+)(?::([^:]+):(.+))?", proxy,
+            )
+            if not shorthand:
+                raise ValueError
+            host, port, username, password = shorthand.groups()
+            auth = ""
+            if username is not None:
+                # Provider credentials are raw text, including literal % or :.
+                auth = f"{quote(username, safe='')}:{quote(password, safe='')}@"
+            proxy = f"http://{auth}{host}:{port}"
         parsed = urlsplit(proxy)
         if (parsed.scheme not in {"http", "https", "socks5", "socks5h"}
                 or not parsed.hostname or parsed.fragment
-                or parsed.query or parsed.path not in {"", "/"}):
+                or any(char.isspace() for char in parsed.hostname)
+                or parsed.query or parsed.path not in {"", "/"}
+                or parsed.port == 0):
             raise ValueError
-        _ = parsed.port
+        return proxy
     except (ValueError, TypeError):
-        raise ValueError("代理必须为有效的 http/https/socks5/socks5h URL") from None
+        raise ValueError(
+            "代理格式应为 http/https/socks5/socks5h URL、主机:端口或主机:端口:用户名:密码（简写默认 HTTP）"
+        ) from None
 
 
 async def extract_tokens(
@@ -77,7 +101,7 @@ async def extract_tokens(
         raise ValueError("timeout 必须是大于零的有限秒数")
     if sum(value is not None for value in (totp_secret, totp_code, totp_fetcher)) > 1:
         raise ValueError("2FA 密钥、动态码和取码回调只能选择一种")
-    _validate_proxy(proxy)
+    proxy = _normalize_proxy(proxy)
     for callback in (totp_fetcher, otp_fetcher, on_step):
         if callback is not None and not callable(callback):
             raise ValueError("验证码和进度回调必须可调用")

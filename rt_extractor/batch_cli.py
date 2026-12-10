@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY, choices=range(1, MAX_CONCURRENCY + 1))
     parser.add_argument("--skip-email-verification", action="store_true", help="需要邮箱验证码时跳过该账号")
     parser.add_argument("--timeout", type=float, default=180)
-    parser.add_argument("--proxy", help="统一登录代理；不会写入结果或日志")
+    parser.add_argument("--proxy", help="统一代理 URL 或 主机:端口[:用户名:密码]（简写默认 HTTP）；不会写入结果或日志")
     args = parser.parse_args(argv)
     groups = []
     stop = threading.Event()

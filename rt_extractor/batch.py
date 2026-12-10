@@ -17,6 +17,7 @@ import uuid
 import zipfile
 
 from .cpa import save_export
+from .email_code import normalize_email_code_url
 from .web_jobs import ACTIVE, Job, JobManager, _credentials, converted_result
 
 MAX_ACCOUNTS = 1000
@@ -47,7 +48,7 @@ def validate_skip_email_verification(value: Any) -> bool:
 
 
 def parse_accounts(payload: Any) -> list[tuple[int, dict]]:
-    """Read the first three fields; never include input lines in errors."""
+    """Read credentials and an optional fourth-field URL; ignore other notes."""
     if not isinstance(payload, dict) or set(payload) - {
         "accounts_text", "proxy", "timeout", "concurrency", "skip_email_verification",
     }:
@@ -73,11 +74,21 @@ def parse_accounts(payload: Any) -> list[tuple[int, dict]]:
         raise BatchInputError([{"line": 0, "message": f"每批最多 {MAX_ACCOUNTS} 条，请拆分后提交"}])
     errors, accounts, seen = [], [], set()
     for number, raw in lines:
-        fields = raw.split("----", 3)
+        fields = raw.split("----", 4)
         if len(fields) < 3:
             errors.append({"line": number, "message": "请使用 邮箱----密码----2FA密钥 格式，前三个字段缺一不可"})
             continue
         email, password, secret = fields[:3]
+        provider = {}
+        fourth = fields[3].strip() if len(fields) > 3 else ""
+        if re.match(r"^https?\\?:", fourth, re.IGNORECASE):
+            try:
+                provider["email_code_url"] = normalize_email_code_url(fourth)
+                if re.match(r"^https?\\://", fourth, re.IGNORECASE):
+                    password = password.replace(r"\*", "*")
+            except ValueError as exc:
+                errors.append({"line": number, "message": str(exc)})
+                continue
         if not secret.strip():
             errors.append({"line": number, "message": "2FA 密钥不能为空"})
             continue
@@ -85,6 +96,7 @@ def parse_accounts(payload: Any) -> list[tuple[int, dict]]:
             credentials = _credentials({
                 "email": email, "password": password, "totp_secret": secret,
                 "proxy": payload.get("proxy"), "timeout": payload.get("timeout", 180),
+                **provider,
             })
         except ValueError as exc:
             errors.append({"line": number, "message": str(exc)})

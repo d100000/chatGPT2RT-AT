@@ -66,6 +66,61 @@ test('grouped queue submissions discard extra fields from every group before cre
   assert.doesNotMatch(JSON.stringify([first, second]), /private-note|https:\/\/example.com/);
 });
 
+test('fourth-column code URLs are retained verbatim while later notes and non-HTTP columns are discarded', () => {
+  const rows = [
+    String.raw`one+alias@example.com----keep\*literal----JBSWY3DPEHPK3PXP----http://provider.example:28017/getcode?id=one@example.com`,
+    String.raw`two+alias@example.com----escaped\*password----JBSWY3DPEHPK3PXP----http\://provider.example:28017/getcode?id=two@example.com` + '\\',
+    String.raw`three@example.com----escaped\*password----JBSWY3DPEHPK3PXP----  HTTPS\://provider.example/getcode?id=three@example.com  `,
+    String.raw`four@example.com----keep\*literal----JBSWY3DPEHPK3PXP`,
+    String.raw`five@example.com----keep\*literal----JBSWY3DPEHPK3PXP`,
+    String.raw`six@example.com----keep\*literal----JBSWY3DPEHPK3PXP`,
+  ];
+  const source = [
+    rows[0] + '----private-note----https://ignored.example/',
+    rows[1] + '----private-note', rows[2] + '--------private-note',
+    rows[3] + '----private-note----https://ignored.example/',
+    rows[4] + '--------https://ignored.example/',
+    rows[5] + '----ftp://ignored.example/private-note',
+  ].join('\r\n');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error('Import must not request a code URL'); };
+  try {
+    const expected = rows.join('\n');
+    assert.deepEqual(splitBatchInput(source), [{text: expected, count: 6, first: 1}]);
+    const queue = createBatchQueue(source, settings);
+    assert.equal(queue.take().accounts_text, expected);
+    assert.doesNotMatch(JSON.stringify(queue.snapshot()), /provider\.example|private-note|ignored\.example|escaped|JBSWY3/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('invalid HTTP-intended fourth columns cannot become ignored notes or expose private input', () => {
+  const prefix = 'synthetic-private@example.com----synthetic-private-password----JBSWY3DPEHPK3PXP----';
+  for (const url of [
+    'http:provider.example/getcode', String.raw`http\:provider.example/getcode`, 'https:', 'http:///getcode',
+    'http://provider.example:bad/getcode', 'https://provider.example:65536/getcode', 'http://provider.example:0/getcode',
+    'http://provider.example:/getcode', 'http://%70rovider.example/getcode',
+    'http://user:private@provider.example/getcode', 'http://@provider.example/getcode',
+    'https://provider.example/getcode#private', 'https://provider.example/getcode#',
+    'http://provider.exa mple/getcode', 'http://provider.example/get\tcode', 'http://provider.example/get\x00code',
+    String.raw`http\://provider.example/get\code`, String.raw`http\://provider.example/getcode` + '\\\\',
+  ]) {
+    assert.throws(() => splitBatchInput('\n' + prefix + url + '----private-note'), error => {
+      assert.match(error.message, /第 2 行/);
+      assert.doesNotMatch(error.message, /synthetic-private|JBSWY3|provider\.example|getcode|private/);
+      return true;
+    });
+  }
+});
+
+test('code URLs and ignored notes preserve duplicate checks and grouping across 1000-row boundaries', () => {
+  const urls = input(1001).split('\n').map((line, index) => `${line}----https://provider.example/getcode?id=${index}`);
+  const source = urls.map((line, index) => `${line}----private-note-${index}----`).join('\n');
+  const groups = splitBatchInput(source);
+  assert.deepEqual(groups.map(group => group.count), [1000, 1]);
+  assert.equal(groups.map(group => group.text).join('\n'), urls.join('\n'));
+  assert.throws(() => splitBatchInput(source + '\n' + input(1) + '----private-note'), /第 1002 行.*重复/);
+});
+
 test('only one group can be submitted at a time, and the next starts after complete records and ACK', () => {
   const queue = createBatchQueue(input(2001), settings);
   const first = queue.take();

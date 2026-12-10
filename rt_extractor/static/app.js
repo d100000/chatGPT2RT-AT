@@ -276,8 +276,8 @@ import { createBatchQueue } from './batch-queue.mjs';
     skipSetting.disabled = submitting || confirmingProxy || initializing || clearing || stopping || savingSkipSetting || (active && cancelRemaining > 0);
     byId('skip-email-help').textContent = savingSkipSetting ? '正在保存设置…'
       : active && cancelRemaining ? `${cancelRemaining} 秒后可更改设置。开启后也会跳过当前等待邮箱验证的账号。`
-      : skipSetting.checked ? '已开启：需要邮箱验证码的账号会标记为已跳过，继续下一个，不生成 Token。'
-      : '开启后跳过需要邮箱验证码的账号，继续处理下一个；当前等待中的账号也会跳过。';
+      : skipSetting.checked ? '已开启：需要邮箱验证码的账号会标记为已跳过，不再自动取码，不生成 Token。'
+      : '开启后跳过需要邮箱验证码的账号，不再自动取码；当前等待或取码中的账号也会跳过。';
     for (const entry of activeEntries.values()) updateCodeControls(entry);
   }
 

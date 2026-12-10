@@ -74,12 +74,14 @@ The server binds to loopback and checks Host, Origin and session-bound CSRF. Sig
    ```
 
 2. Choose **1–10 concurrent accounts**, with **2** selected by default. Web input is limited to **2 MiB**; more than **1,000 accounts** are automatically split into groups of up to 1,000.
-3. If needed, enter a shared proxy under connection settings, then start the batch.
+3. If needed, enter a shared proxy under connection settings, then start the batch. Use an `http/https/socks5/socks5h` URL, or paste `host:port` or `host:port:username:password` to use HTTP automatically. Leave it blank for a direct connection. The Python API and CLI accept the same formats.
 4. Follow each account's progress. Enter a requested email code, skip that account, or enable automatic email-verification skipping.
 5. Once a successful result reaches this browser, view or copy RT and download the account's original JSON or CPA JSON.
 6. Export received successes as merged Sub2API JSON, CPA ZIP, original-result ZIP or one RT per line. You can also open them directly in the converter.
 
-Each input line uses only the first three fields: email, password and 2FA secret. Fourth and later fields are ignored; the first three fields must be nonempty. The web form requires a Base32 2FA secret or supported `otpauth://totp/` URI. Supported settings are SHA1, six digits and a 30-second period. An account is successful only when **all three tokens** are present. One failure does not stop the remaining queue.
+The web form requires a Base32 2FA secret or supported `otpauth://totp/` URI. Supported settings are SHA1, six digits and a 30-second period. An account is successful only when **all three tokens** are present. One failure does not stop the remaining queue.
+
+An optional HTTP/HTTPS URL in the fourth column, `----https://mail.example/getcode?id=user`, supplies an email-code endpoint. Ordinary fourth-column annotations and all later fields are still ignored. The server requests it only when email verification is required, polling for up to about 30 seconds; manual entry remains available. Email-verification skipping takes priority and stops automatic retrieval. Copied `http\://` / `https\://` URLs and a single trailing backslash are accepted. Only rows with an escaped URL scheme unescape `\*` in the password; ordinary passwords remain unchanged.
 
 ### Skip accounts that require email verification
 

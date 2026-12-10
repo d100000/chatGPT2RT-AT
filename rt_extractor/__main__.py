@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--email", help="账号邮箱；也可使用 RT_EMAIL")
     parser.add_argument("--input", help="单个账号的 JSON 文件")
     parser.add_argument("--output", default="tokens.json", help="Token JSON 输出文件（默认 tokens.json）")
-    parser.add_argument("--proxy", help="代理 URL；也可使用 RT_PROXY")
+    parser.add_argument("--proxy", help="代理 URL 或 主机:端口[:用户名:密码]（简写默认 HTTP）；也可使用 RT_PROXY")
     parser.add_argument("--timeout", type=float, default=180, help="整个登录流程超时秒数（默认 180）")
     parser.add_argument("--overwrite", action="store_true", help="允许原子替换已有输出文件")
     parser.add_argument("--non-interactive", action="store_true", help="缺参数或额外验证码时直接失败")

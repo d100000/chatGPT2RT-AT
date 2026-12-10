@@ -7,6 +7,19 @@ const terminal = (batch) => ['completed', 'cancelled'].includes(batch?.status);
 const processed = (counts = {}) => (counts.success || 0) + (counts.error || 0) + (counts.cancelled || 0) + (counts.skipped || 0);
 const bytes = (value) => new TextEncoder().encode(value).length;
 
+function validEmailCodeUrl(value) {
+  // Only validate here: the server normalizes the original column once and
+  // requests it only when that account encounters email verification.
+  const url = value.trim().replace(/^(https?)\\:\/\//i, '$1://').replace(/\\$/, '');
+  if (!/^https?:\/\//i.test(url) || /[\\\s\x00-\x1f\x7f]/.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    const authority = url.match(/^https?:\/\/([^/?#]*)/i)[1];
+    return !!authority && !!parsed.hostname && !/[@%]/.test(authority)
+      && !authority.endsWith(':') && parsed.port !== '0' && !url.includes('#');
+  } catch { return false; }
+}
+
 export function splitBatchInput(text) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('请粘贴账号列表或导入 .txt 文件。');
   if (bytes(text) > INPUT_BYTES) throw new Error('输入超过 2 MiB，请拆分文件后导入。');
@@ -15,8 +28,13 @@ export function splitBatchInput(text) {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (!line.trim()) continue;
-    const fields = line.split('----', 3);
+    const columns = line.split('----', 4);
+    const fields = columns.slice(0, 3);
     if (fields.length !== 3 || fields.some((value) => !value.trim())) throw new Error(`第 ${index + 1} 行须包含邮箱、密码和 2FA 密钥，使用四个短横线分隔。`);
+    if (columns.length === 4 && /^https?\\?:/i.test(columns[3].trim())) {
+      if (!validEmailCodeUrl(columns[3])) throw new Error(`第 ${index + 1} 行的邮箱验证码链接须为有效的 HTTP/HTTPS URL。`);
+      fields.push(columns[3]);
+    }
     const email = fields[0].trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new Error(`第 ${index + 1} 行的邮箱格式无效。`);
     if (seen.has(email)) throw new Error(`第 ${index + 1} 行的邮箱在本次导入中重复，请移除后重试。`);

@@ -15,7 +15,8 @@ import time
 from typing import Any, Callable
 import uuid
 
-from .api import ExtractionError, _validate_proxy
+from .api import ExtractionError, _normalize_proxy
+from .email_code import fetch_email_code, normalize_email_code_url
 from .cpa import build_cpa_record, save_export
 from .storage import save_tokens
 from .sub2api import build_sub2api_export
@@ -123,7 +124,7 @@ class JobManager:
                 raise
             return job.snapshot()
 
-    async def _ask_code(self, job: Job, kind: str) -> str:
+    async def _ask_code(self, job: Job, kind: str, *, email_code_url: str | None = None) -> str:
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         with self.lock:
@@ -137,10 +138,35 @@ class JobManager:
             job.challenge = {"id": secrets.token_urlsafe(16), "kind": kind}
             job.code_future = future
             message = "请输入 Authenticator 当前动态码" if kind == "totp" else "账号还需要邮箱验证码，请查看邮箱后输入"
+            if kind == "email" and email_code_url:
+                message = "正在通过邮箱链接自动获取验证码，也可手动输入"
             self._event(job, "awaiting_code", message)
+
+        async def auto_email_code() -> None:
+            try:
+                code = await fetch_email_code(email_code_url)
+            except Exception:
+                # Provider exceptions can contain the private mailbox URL/body.
+                code = None
+            with self.lock:
+                if (job.cancel_requested or job.skip_requested or future.done()
+                        or job.code_future is not future or job.challenge is None):
+                    return
+                if isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code):
+                    job.challenge = None
+                    job.status = "running"
+                    self._event(job, "verifying_code", "已自动获取邮箱验证码，正在验证")
+                    future.set_result(code)
+                else:
+                    self._event(job, "awaiting_code", "自动取码未取得有效验证码，请手动输入邮箱验证码")
+
+        automatic = asyncio.create_task(auto_email_code()) if kind == "email" and email_code_url else None
         try:
             return await future
         finally:
+            if automatic is not None:
+                automatic.cancel()
+                await asyncio.gather(automatic, return_exceptions=True)
             with self.lock:
                 job.challenge = None
                 job.code_future = None
@@ -231,9 +257,10 @@ class JobManager:
                 return await self._ask_code(job, "totp")
 
             async def email_code(_email: str) -> str:
-                return await self._ask_code(job, "email")
+                return await self._ask_code(job, "email", email_code_url=credentials.get("email_code_url"))
 
             kwargs = {**credentials, "otp_fetcher": email_code, "on_step": progress}
+            kwargs.pop("email_code_url", None)
             if not credentials.get("totp_secret"):
                 kwargs["totp_fetcher"] = totp
             result = await self.extractor(**kwargs)
@@ -339,7 +366,7 @@ class JobManager:
 def _credentials(payload: Any) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("请输入账号信息")
-    if set(payload) - {"email", "password", "totp_secret", "proxy", "timeout"}:
+    if set(payload) - {"email", "password", "totp_secret", "proxy", "timeout", "email_code_url"}:
         raise ValueError("请求包含不支持的字段")
     email, password = payload.get("email"), payload.get("password")
     if (not isinstance(email, str) or len(email) > 320
@@ -374,7 +401,10 @@ def _credentials(payload: Any) -> dict:
                 values[key] = value.strip()
     if "totp_secret" in values:
         values["totp_secret"] = normalize_totp_secret(values["totp_secret"])
-    _validate_proxy(values.get("proxy"))
+    if "proxy" in values:
+        values["proxy"] = _normalize_proxy(values["proxy"])
+    if payload.get("email_code_url") is not None:
+        values["email_code_url"] = normalize_email_code_url(payload["email_code_url"])
     return values
 
 
